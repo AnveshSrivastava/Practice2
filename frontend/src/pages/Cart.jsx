@@ -87,13 +87,17 @@ export const Cart = ({ onCartUpdate }) => {
 
     try {
       setCheckingOut(true);
+      console.log('Starting checkout with items:', cartData.items);
       const response = await checkout(cartData.items);
+      console.log('Checkout response:', response);
       setReceipt(response.receipt);
       setShowReceipt(true);
       setFormData({ name: '', email: '' });
       await fetchCart();
       onCartUpdate?.();
+      toast.success('Order placed successfully!');
     } catch (error) {
+      console.error('Checkout error:', error);
       toast.error('Checkout failed. Please try again.');
     } finally {
       setCheckingOut(false);

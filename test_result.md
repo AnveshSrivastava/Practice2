@@ -217,16 +217,13 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Products Page Display"
-    - "Add to Cart Functionality"
-    - "Navigation System"
-    - "Cart Page Functionality"
     - "Checkout Flow"
     - "Receipt Modal"
-    - "Empty States"
-  stuck_tasks: []
-  test_all: true
-  test_priority: "high_first"
+  stuck_tasks:
+    - "Checkout Flow"
+    - "Receipt Modal"
+  test_all: false
+  test_priority: "stuck_first"
 
 agent_communication:
   - agent: "testing"

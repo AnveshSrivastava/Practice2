@@ -29,6 +29,14 @@ export const Cart = ({ onCartUpdate }) => {
     fetchCart();
   }, []);
 
+  const handleCloseReceipt = async () => {
+    setShowReceipt(false);
+    setReceipt(null);
+    // Refresh cart after modal closes
+    await fetchCart();
+    onCartUpdate?.();
+  };
+
   const fetchCart = async () => {
     try {
       setLoading(true);

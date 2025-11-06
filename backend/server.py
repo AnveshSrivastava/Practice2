@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,7 +6,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional
 import uuid
 from datetime import datetime, timezone
 
@@ -26,45 +26,129 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# ========== E-COMMERCE MODELS ==========
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class Product(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    name: str
+    price: int
 
-# Add your routes to the router instead of directly to app
+class CartItemCreate(BaseModel):
+    productId: str
+    qty: int
+
+class CartItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    productId: str
+    name: str
+    qty: int
+    price: int
+
+class CartResponse(BaseModel):
+    items: List[CartItem]
+    total: int
+
+class CheckoutRequest(BaseModel):
+    cartItems: List[CartItem]
+
+class Receipt(BaseModel):
+    id: str
+    total: int
+    timestamp: str
+
+class CheckoutResponse(BaseModel):
+    receipt: Receipt
+
+
+# ========== IN-MEMORY DATA STORAGE ==========
+
+# Mock products
+PRODUCTS = [
+    {"id": "p1", "name": "Vibe Sneakers", "price": 2499},
+    {"id": "p2", "name": "Chill Hoodie", "price": 1499},
+    {"id": "p3", "name": "Street Tee", "price": 599},
+    {"id": "p4", "name": "Denim Jacket", "price": 3299},
+    {"id": "p5", "name": "Classic Cap", "price": 299},
+    {"id": "p6", "name": "Urban Backpack", "price": 1899},
+    {"id": "p7", "name": "Comfort Joggers", "price": 1299},
+    {"id": "p8", "name": "Retro Sunglasses", "price": 899},
+]
+
+# In-memory cart storage
+cart_storage = {}
+
+
+# ========== E-COMMERCE ROUTES ==========
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Vibe Commerce API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.get("/products", response_model=List[Product])
+async def get_products():
+    """Get all available products"""
+    return PRODUCTS
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.post("/cart", response_model=CartItem)
+async def add_to_cart(item: CartItemCreate):
+    """Add item to cart or update quantity if exists"""
+    product = next((p for p in PRODUCTS if p["id"] == item.productId), None)
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
     
-    return status_checks
+    # Check if item already exists in cart
+    existing_item = next((i for i in cart_storage.values() if i["productId"] == item.productId), None)
+    
+    if existing_item:
+        # Update quantity
+        existing_item["qty"] += item.qty
+        return CartItem(**existing_item)
+    else:
+        # Add new item
+        cart_item = {
+            "id": str(uuid.uuid4()),
+            "productId": item.productId,
+            "name": product["name"],
+            "qty": item.qty,
+            "price": product["price"]
+        }
+        cart_storage[cart_item["id"]] = cart_item
+        return CartItem(**cart_item)
+
+@api_router.get("/cart", response_model=CartResponse)
+async def get_cart():
+    """Get current cart with total"""
+    items = list(cart_storage.values())
+    total = sum(item["price"] * item["qty"] for item in items)
+    return CartResponse(items=items, total=total)
+
+@api_router.delete("/cart/{item_id}", response_model=CartItem)
+async def remove_from_cart(item_id: str):
+    """Remove item from cart"""
+    if item_id not in cart_storage:
+        raise HTTPException(status_code=404, detail="Item not found in cart")
+    
+    removed_item = cart_storage.pop(item_id)
+    return CartItem(**removed_item)
+
+@api_router.post("/checkout", response_model=CheckoutResponse)
+async def checkout_cart(request: CheckoutRequest):
+    """Process checkout and create receipt"""
+    total = sum(item.price * item.qty for item in request.cartItems)
+    
+    receipt = Receipt(
+        id=f"REC-{uuid.uuid4().hex[:8].upper()}",
+        total=total,
+        timestamp=datetime.now(timezone.utc).isoformat()
+    )
+    
+    # Clear the cart after successful checkout
+    cart_storage.clear()
+    
+    return CheckoutResponse(receipt=receipt)
 
 # Include the router in the main app
 app.include_router(api_router)

@@ -87,15 +87,15 @@ export const Cart = ({ onCartUpdate }) => {
 
     try {
       setCheckingOut(true);
-      console.log('Starting checkout with items:', cartData.items);
       const response = await checkout(cartData.items);
-      console.log('Checkout response:', response);
+      
+      // Show receipt modal BEFORE clearing cart
       setReceipt(response.receipt);
       setShowReceipt(true);
       setFormData({ name: '', email: '' });
-      await fetchCart();
-      onCartUpdate?.();
-      toast.success('Order placed successfully!');
+      
+      // Note: fetchCart and onCartUpdate will be called when modal closes
+      // This prevents the empty cart from showing before the modal
     } catch (error) {
       console.error('Checkout error:', error);
       toast.error('Checkout failed. Please try again.');
